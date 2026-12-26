@@ -40,6 +40,15 @@ export interface ModelPricing {
   cacheReadPer1M: number | null;
   minCacheTokens: number | null;
   batchDiscountPct: number | null; // e.g., 50 means 50% off
+  batchAndCacheStack: boolean;
+  longContextThresholdTokens?: number;
+  longContextPricing?: {
+    inputPer1M: number;
+    outputPer1M: number;
+    cacheWritePer1M: number | null;
+    cacheReadPer1M: number | null;
+    batchDiscountPct: number | null;
+  };
   pricingVerified: boolean;
 }
 
@@ -47,6 +56,7 @@ export interface ModelEntry {
   id: string;
   provider: ProviderId;
   displayName: string;
+  recommendationEligible?: boolean;
   qualityTier: QualityTier;
   supportedTasks: TaskType[];
   capabilities: string[];

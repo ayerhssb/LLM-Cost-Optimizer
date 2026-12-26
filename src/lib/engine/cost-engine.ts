@@ -4,6 +4,7 @@ import {
   LeverStep,
   ModelAlternative,
   ModelEntry,
+  ModelPricing,
   QualityRequirement,
   QualityTier,
   WorkloadCalculationResult,
@@ -27,24 +28,39 @@ const ROUTING_SHARE_BY_REQUIREMENT: Record<QualityRequirement, number> = {
   cheapest: 0.5, // 50% of requests routed if active model is mid-tier/frontier
 };
 
+function getPricingForInput(
+  model: ModelEntry,
+  avgInputTokens: number
+): ModelPricing {
+  const { pricing } = model;
+  if (
+    pricing.longContextPricing &&
+    pricing.longContextThresholdTokens !== undefined &&
+    avgInputTokens > pricing.longContextThresholdTokens
+  ) {
+    return { ...pricing, ...pricing.longContextPricing };
+  }
+  return pricing;
+}
+
 export function computeBaseMonthlyCost(
   model: ModelEntry,
   requestsPerMonth: number,
   avgInputTokens: number,
   avgOutputTokens: number
 ): number | null {
+  const pricing = getPricingForInput(model, avgInputTokens);
   if (
-    !model.pricing.pricingVerified ||
-    model.pricing.inputPer1M === null ||
-    model.pricing.outputPer1M === null
+    !pricing.pricingVerified ||
+    pricing.inputPer1M === null ||
+    pricing.outputPer1M === null
   ) {
     return null;
   }
   const inputCost =
-    (requestsPerMonth * avgInputTokens * model.pricing.inputPer1M) / 1_000_000;
+    (requestsPerMonth * avgInputTokens * pricing.inputPer1M) / 1_000_000;
   const outputCost =
-    (requestsPerMonth * avgOutputTokens * model.pricing.outputPer1M) /
-    1_000_000;
+    (requestsPerMonth * avgOutputTokens * pricing.outputPer1M) / 1_000_000;
   return inputCost + outputCost;
 }
 
@@ -56,6 +72,7 @@ function getEligibleModels(workload: WorkloadLine): Array<{
 
   return MODEL_CATALOG.filter(
     (m) =>
+      m.recommendationEligible !== false &&
       m.pricing.pricingVerified &&
       m.supportedTasks.includes(workload.taskType) &&
       allowedTiers.includes(m.qualityTier)
@@ -78,6 +95,7 @@ function getCheapestSmallModelForTask(
 ): { model: ModelEntry; cost: number } | null {
   const smallModels = MODEL_CATALOG.filter(
     (m) =>
+      m.recommendationEligible !== false &&
       m.pricing.pricingVerified &&
       m.qualityTier === "small" &&
       m.supportedTasks.includes(workload.taskType)
@@ -172,6 +190,7 @@ export function calculateWorkloadCost(
   let cachingSavings = 0;
   let cachingApplicable = false;
   let cachingExplanation = "No repeated input prefix specified.";
+  const activePricing = getPricingForInput(activeModel, workload.avgInputTokens);
 
   if (workload.repeatedPrefixPct > 0 && workload.requestsPerMonth > 0) {
     const prefixTokensPerReq =
@@ -179,8 +198,8 @@ export function calculateWorkloadCost(
     const minTokens = activeModel.pricing.minCacheTokens ?? 0;
 
     if (
-      activeModel.pricing.cacheReadPer1M === null ||
-      activeModel.pricing.inputPer1M === null
+      activePricing.cacheReadPer1M === null ||
+      activePricing.inputPer1M === null
     ) {
       cachingExplanation = `${activeModel.displayName} does not publish prompt caching discounts.`;
     } else if (prefixTokensPerReq < minTokens) {
@@ -189,19 +208,22 @@ export function calculateWorkloadCost(
       const totalPrefixTokens =
         workload.requestsPerMonth * prefixTokensPerReq;
       const standardPrefixCost =
-        (totalPrefixTokens * activeModel.pricing.inputPer1M) / 1_000_000;
+        (totalPrefixTokens * activePricing.inputPer1M) / 1_000_000;
       const writePrice =
-        activeModel.pricing.cacheWritePer1M ?? activeModel.pricing.inputPer1M;
-      const readPrice = activeModel.pricing.cacheReadPer1M;
+        activePricing.cacheWritePer1M ?? activePricing.inputPer1M;
+      const readPrice = activePricing.cacheReadPer1M;
       const cachedPrefixCost =
         (totalPrefixTokens * CACHE_WRITE_RATE * writePrice +
           totalPrefixTokens * CACHE_HIT_RATE * readPrice) /
         1_000_000;
 
       cachingSavings = Math.max(0, standardPrefixCost - cachedPrefixCost);
+      if (!activePricing.batchAndCacheStack) {
+        cachingSavings *= 1 - workload.batchEligiblePct / 100;
+      }
       cachingApplicable = cachingSavings > 0;
       cachingExplanation = cachingApplicable
-        ? `Assumes 90% cache hit / 10% write rate on ${workload.repeatedPrefixPct}% repeated prefix (${Math.round(prefixTokensPerReq)} tokens/req) using ${activeModel.displayName} cache pricing.`
+        ? `Assumes 90% cache hit / 10% write rate on ${workload.repeatedPrefixPct}% repeated prefix (${Math.round(prefixTokensPerReq)} tokens/req) using ${activeModel.displayName} cache pricing${activePricing.batchAndCacheStack ? "." : `; caching is applied only to the ${100 - workload.batchEligiblePct}% non-batch traffic because discounts do not stack.`}`
         : "Cache read pricing does not yield net savings at this prefix ratio.";
     }
   }
@@ -223,16 +245,20 @@ export function calculateWorkloadCost(
   let batchExplanation = "No batch-eligible traffic specified.";
 
   if (workload.batchEligiblePct > 0 && costAfterCaching > 0) {
-    const batchDiscount = activeModel.pricing.batchDiscountPct;
+    const batchDiscount = activePricing.batchDiscountPct;
     if (batchDiscount === null || batchDiscount <= 0) {
       batchExplanation = `${activeModel.displayName} does not offer a batch API discount.`;
     } else {
       batchSavings =
-        costAfterCaching *
+        (activePricing.batchAndCacheStack
+          ? costAfterCaching
+          : costAfterDowngrade) *
         (workload.batchEligiblePct / 100) *
         (batchDiscount / 100);
       batchApplicable = batchSavings > 0;
-      batchExplanation = `${batchDiscount}% batch API discount applied to ${workload.batchEligiblePct}% of remaining spend.`;
+      batchExplanation = activePricing.batchAndCacheStack
+        ? `${batchDiscount}% batch API discount applied to ${workload.batchEligiblePct}% of remaining spend.`
+        : `${batchDiscount}% batch API discount applied to ${workload.batchEligiblePct}% of pre-caching spend; batch and cache discounts are modeled as disjoint traffic and do not stack.`;
     }
   }
 
@@ -310,8 +336,10 @@ export function calculateWorkloadCost(
       displayName: model.displayName,
       provider: model.provider,
       qualityTier: model.qualityTier,
-      inputPer1M: model.pricing.inputPer1M ?? 0,
-      outputPer1M: model.pricing.outputPer1M ?? 0,
+      inputPer1M:
+        getPricingForInput(model, workload.avgInputTokens).inputPer1M ?? 0,
+      outputPer1M:
+        getPricingForInput(model, workload.avgInputTokens).outputPer1M ?? 0,
       estimatedMonthlyCost: cost,
       monthlySavings: Math.max(0, currentCost - cost),
       tradeOffs: model.tradeOffs,

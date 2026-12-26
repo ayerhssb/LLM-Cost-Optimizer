@@ -24,17 +24,20 @@ export function LeadCaptureCard({
   const [companyName, setCompanyName] = useState("");
   const [role, setRole] = useState("");
   const [monthlySpendBand, setMonthlySpendBand] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loadingAction, setLoadingAction] = useState<"save" | "retry" | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const [savedResult, setSavedResult] = useState<{
     reportUrl: string;
+    publicId: string;
+    emailSent: boolean;
     emailNote?: string;
   } | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitLead(retryEmail: boolean) {
     setError(null);
-    setLoading(true);
+    setLoadingAction(retryEmail ? "retry" : "save");
 
     try {
       const res = await fetch("/api/leads", {
@@ -45,7 +48,8 @@ export function LeadCaptureCard({
           companyName,
           role,
           monthlySpendBand,
-          publicId: publicId || undefined,
+          publicId: retryEmail ? savedResult?.publicId : publicId || undefined,
+          retryEmail,
           workloads,
         }),
       });
@@ -64,6 +68,8 @@ export function LeadCaptureCard({
       }
       setSavedResult({
         reportUrl: data.reportUrl,
+        publicId: data.publicId,
+        emailSent: data.emailSent,
         emailNote: data.emailNote,
       });
     } catch {
@@ -71,8 +77,18 @@ export function LeadCaptureCard({
         "Network error while saving report. Your calculated results remain visible above."
       );
     } finally {
-      setLoading(false);
+      setLoadingAction(null);
     }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitLead(false);
+  }
+
+  async function handleRetryEmail(e: React.FormEvent) {
+    e.preventDefault();
+    await submitLead(true);
   }
 
   const inputClass =
@@ -108,6 +124,11 @@ export function LeadCaptureCard({
             {savedResult.emailNote && (
               <p className="mt-1 text-xs text-teal-800">{savedResult.emailNote}</p>
             )}
+            {savedResult.emailSent && (
+              <p className="mt-1 text-xs text-teal-800">
+                Email sent to {email}.
+              </p>
+            )}
             <p className="mt-2 text-xs">
               Permanent public link:{" "}
               <Link
@@ -117,6 +138,47 @@ export function LeadCaptureCard({
                 {savedResult.reportUrl}
               </Link>
             </p>
+            <form
+              onSubmit={handleRetryEmail}
+              className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]"
+            >
+              <div>
+                <label
+                  htmlFor="lead-retry-email"
+                  className="block text-xs font-medium text-navy-700"
+                >
+                  Change recipient or retry email
+                </label>
+                <input
+                  id="lead-retry-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex items-end">
+                <Button type="submit" disabled={loadingAction !== null}>
+                  {loadingAction === "retry"
+                    ? "Sending..."
+                    : savedResult.emailSent
+                      ? "Resend Email"
+                      : "Retry Email"}
+                </Button>
+              </div>
+              <p className="text-xs text-navy-600 sm:col-span-2">
+                You can also fix the server&apos;s Resend settings and retry here.
+              </p>
+            </form>
+            {error && (
+              <div
+                role="alert"
+                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+              >
+                {error}
+              </div>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -203,8 +265,8 @@ export function LeadCaptureCard({
             )}
 
             <div className="sm:col-span-2 flex justify-end">
-              <Button type="submit" disabled={loading}>
-                {loading ? (
+              <Button type="submit" disabled={loadingAction !== null}>
+                {loadingAction === "save" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     Saving &amp; Sending...

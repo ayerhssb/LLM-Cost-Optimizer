@@ -36,7 +36,7 @@ Your ONLY job is to extract structured workload parameters from a user's plain-E
 Return a single JSON object with a "workloads" array (1 to 10 items). Each item must have:
 - "name": short descriptive label (e.g., "Support Bot", "Nightly Ticket Tagging")
 - "provider": one of ["openai", "anthropic", "google", "mistral", "deepseek", "groq"] or null if unspecified
-- "modelId": exact model ID if mentioned or clearly implied (e.g. "gpt-4o", "gpt-4o-mini", "o3-mini", "claude-3-7-sonnet-20250219", "claude-3-opus-20240229", "claude-3-5-haiku-20241022", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-2.0-flash-lite", "mistral-large-latest", "mistral-small-latest", "ministral-3b-latest", "deepseek-reasoner", "deepseek-chat", "llama-3.3-70b-versatile", "qwen-qwq-32b", "llama-3.1-8b-instant"), or null if unclear
+- "modelId": exact model ID if mentioned or clearly implied (e.g. "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "gemini-4-carbon", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.1-flash-lite", "mistral-large-latest", "mistral-small-latest", "ministral-3b-latest", "deepseek-v4-pro", "deepseek-flash", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"), or null if unclear
 - "requestsPerMonth": integer or null. NEVER invent a number if not stated or directly implied (e.g. "daily" = *30)
 - "avgInputTokens": integer or null. NEVER invent token counts if the user did not mention prompt/token/word length
 - "avgOutputTokens": integer or null. NEVER invent output token counts if not mentioned

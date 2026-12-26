@@ -46,10 +46,12 @@ Source: [Gemini API pricing](https://aistudio.google.com/docs/pricing), [model I
 | --- | ---: | ---: | ---: | --- |
 | `gemini-4-carbon` | $4.00 | $0.20 | $20.00 | Implicit cache; 95% cached-input discount |
 | `gemini-4-neon` | $3.00 | $0.15 | $15.00 | Implicit cache; 95% cached-input discount |
+| `gemini-3.8-flash` | $0.75 through Dec 31, 2026 | Not modeled | $3.75 through Dec 31, 2026 | Temporary promotion; standard rates become $1.50 / $7.50 on Jan 1, 2027 |
 | `gemini-3.1-flash-lite` | $0.25 | Not modeled | $1.50 | Explicit cache has a separate hourly storage charge |
 
 - Batch is 50% off for eligible paid-tier usage. The estimator applies this with supported cache pricing.
 - Gemini 4 implicit caching has a 4,096-token minimum. No explicit-cache storage fee is listed for these models currently. Beginning January 12, 2027, cache writes are priced at 1.25× the service-tier input rate; refresh the catalog when that change takes effect.
+- Gemini 3.8 Flash is stable, but its $0.75 / $3.75 standard rates ($0.375 / $1.875 batch rates) are temporary through December 31, 2026; standard rates double on January 1, 2027. The catalog reflects the temporary rates checked December 24. Cache reads have separate hourly storage charges, so the estimator excludes this model's caching lever.
 - Flash-Lite's cached input is $0.025 per million text tokens, plus $1 per million cached tokens per hour of storage. The form does not collect cache TTL, so it deliberately omits Flash-Lite cache savings rather than underestimating that fee.
 - The invite-only Contributor tier has a 50% discount but permits Google to use prompts and responses to improve products; it is excluded from the standard paid estimate.
 
@@ -59,11 +61,11 @@ Source: [Mistral inference pricing](https://docs.mistral.ai/inference/pricing), 
 
 | Model ID | Input | Cached input | Output |
 | --- | ---: | ---: | ---: |
-| `mistral-large-4-0` | $0.70 | $0.07 | $2.10 |
-| `mistral-small-4-0-26-03` | $0.15 | Not listed | $0.60 |
-| `ministral-3-3b-25-12` | $0.10 | Not listed | $0.10 |
+| `mistral-large-latest` (Large 4) | $0.70 | $0.07 | $2.10 |
+| `mistral-small-latest` (Small 4) | $0.15 | Not listed | $0.60 |
+| `ministral-3b-latest` (Ministral 3 3B) | $0.10 | Not listed | $0.10 |
 
-- Batch processing is 50% off.
+- Batch processing is 50% off. The source does not document combining the batch and cached-input discounts, so the estimator treats batch and cache traffic as disjoint.
 - Cache reads are generally 10% of standard input price, but the catalog only enables caching where the model's pricing page lists a cached-input rate. Cache blocks are 64 tokens and require matching prompt prefixes.
 - The catalog uses global rates. Regional inference adds 10%.
 
@@ -100,5 +102,5 @@ Source: [Groq supported models and pricing](https://console.groq.com/docs/models
 - Prices are list rates, not a promise of availability, account-specific terms, or final billing.
 - A single average input size cannot represent a distribution spanning short- and long-context requests.
 - The cache-hit ratio (90%), write ratio (10%), batch traffic, and Meterline committed-capacity offer are assumptions. The latter is a 20% assignment assumption, not a provider-confirmed discount.
-- The catalog excludes image/audio-specific token and per-minute rates, embeddings, tools/grounding, cache storage where TTL is unknown, private offers, free tiers, and negotiated discounts.
+- The catalog excludes image/audio-specific token and per-minute rates, embeddings, tools/grounding, cache storage where TTL is unknown, private offers, free tiers, negotiated discounts, and preview-only Mistral 5 Nano / Flash.
 - Model tier and task assignments are product heuristics, not provider guarantees or independently reproduced benchmarks.

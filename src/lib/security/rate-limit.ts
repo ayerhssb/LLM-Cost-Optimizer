@@ -44,61 +44,6 @@ export function checkRateLimit(
   };
 }
 
-// Daily AI spend tracker (server-side hard cap, default $5.00/day)
-interface DailySpendState {
-  dateKey: string;
-  spentUsd: number;
-}
-
-let dailySpend: DailySpendState = {
-  dateKey: new Date().toISOString().slice(0, 10),
-  spentUsd: 0,
-};
-
-// Conservative reservation per call before knowing exact token usage
-const ESTIMATED_MAX_CALL_COST_USD = 0.005;
-
-export function getDailySpendCapUsd(): number {
-  const envVal = Number(process.env.AI_DAILY_SPEND_CAP_USD);
-  if (Number.isFinite(envVal) && envVal > 0 && envVal <= 5) {
-    return envVal;
-  }
-  return 5.0;
-}
-
-function resetIfNewDay() {
-  const today = new Date().toISOString().slice(0, 10);
-  if (dailySpend.dateKey !== today) {
-    dailySpend = { dateKey: today, spentUsd: 0 };
-  }
-}
-
-export function canSpendAiBudget(): {
-  allowed: boolean;
-  spentUsd: number;
-  capUsd: number;
-} {
-  resetIfNewDay();
-  const capUsd = getDailySpendCapUsd();
-  return {
-    allowed: dailySpend.spentUsd + ESTIMATED_MAX_CALL_COST_USD <= capUsd,
-    spentUsd: dailySpend.spentUsd,
-    capUsd,
-  };
-}
-
-export function recordAiTokenSpend(
-  promptTokens: number,
-  completionTokens: number
-): number {
-  resetIfNewDay();
-  // gpt-4o-mini list pricing: $0.15 / 1M input, $0.60 / 1M output
-  const cost =
-    (promptTokens * 0.15) / 1_000_000 + (completionTokens * 0.6) / 1_000_000;
-  dailySpend.spentUsd += cost;
-  return dailySpend.spentUsd;
-}
-
 export function getClientIp(headers: Headers): string {
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {

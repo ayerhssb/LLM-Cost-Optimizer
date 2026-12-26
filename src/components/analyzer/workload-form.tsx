@@ -31,8 +31,8 @@ export function createEmptyWorkload(index = 1): WorkloadLine {
   return {
     id: `wl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: `Workload ${index}`,
-    provider: "openai",
-    modelId: "gpt-4o",
+    provider: "groq",
+    modelId: "openai/gpt-oss-20b",
     requestsPerMonth: 50000,
     avgInputTokens: 1500,
     avgOutputTokens: 400,

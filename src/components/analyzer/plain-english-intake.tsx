@@ -5,11 +5,11 @@ import { AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ExtractedWorkload } from "@/lib/ai/intake-schema";
-import { getModelsByProvider } from "@/lib/models/catalog";
+import { getModelById, getModelsByProvider } from "@/lib/models/catalog";
 import { ProviderId, WorkloadLine } from "@/types/workload";
 
 const EXAMPLE_DESCRIPTION =
-  "We use GPT-4o for customer support. We receive around 50,000 requests per month. Average prompt size is 2,000 tokens with a long system prompt, and output is around 500 tokens. We also have a nightly ticket classification job tagging 200,000 tickets a month with 600 input tokens and 40 output tokens.";
+  "We use Groq GPT-OSS 20B for customer support. We receive around 50,000 requests per month. Average prompt size is 2,000 tokens with a long system prompt, and output is around 500 tokens. We also have a nightly ticket classification job tagging 200,000 tickets a month with 600 input tokens and 40 output tokens.";
 
 interface PlainEnglishIntakeProps {
   onExtracted: (workloads: WorkloadLine[]) => void;
@@ -58,12 +58,18 @@ export function PlainEnglishIntake({ onExtracted }: PlainEnglishIntakeProps) {
       }
 
       const mapped: WorkloadLine[] = extracted.map((item, idx) => {
-        const provider: ProviderId = item.provider ?? "openai";
+        const mentionedModel = item.modelId
+          ? getModelById(item.modelId)
+          : undefined;
+        const provider: ProviderId =
+          item.provider ?? mentionedModel?.provider ?? "groq";
         const models = getModelsByProvider(provider);
         const modelId =
-          item.modelId && models.some((m) => m.id === item.modelId)
-            ? item.modelId
-            : models[0]?.id ?? "gpt-4o";
+          mentionedModel?.provider === provider
+            ? mentionedModel.id
+            : provider === "groq"
+              ? "openai/gpt-oss-20b"
+              : models[0]?.id ?? "openai/gpt-oss-20b";
 
         const hasMissing =
           item.requestsPerMonth === null ||
@@ -149,7 +155,7 @@ export function PlainEnglishIntake({ onExtracted }: PlainEnglishIntakeProps) {
               maxLength={2000}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder='e.g. "We run a support bot on GPT-4o with 40k chats/month, ~2,000 input tokens with a long system prompt, 400 output tokens, plus a nightly job tagging 100k tickets."'
+              placeholder='e.g. "We run a support bot on Groq GPT-OSS 20B with 40k chats/month, ~2,000 input tokens with a long system prompt, 400 output tokens, plus a nightly job tagging 100k tickets."'
               className="w-full rounded-lg border border-navy-200 bg-[#f8fafc] px-3.5 py-2.5 text-sm text-navy-900 placeholder:text-navy-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20"
             />
             <div className="mt-1 flex justify-between text-[11px] text-navy-400">

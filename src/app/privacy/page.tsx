@@ -18,7 +18,7 @@ export default function PrivacyPage() {
           Privacy Policy
         </h1>
         <p className="mt-2 text-sm text-navy-500">
-          Last updated: December 23, 2026
+          Last updated: December 27, 2026
         </p>
 
         <Card className="mt-8">
@@ -41,9 +41,9 @@ export default function PrivacyPage() {
               </h2>
               <p className="mt-2">
                 If you use the optional plain-English intake box, the text you
-                submit is sent to our server and forwarded to the OpenAI API
-                solely to extract structured workload parameters. Do not include
-                passwords, API keys, or sensitive customer PII in the
+                submit is sent to our server and forwarded to the Groq API
+                solely to extract structured workload parameters. Do not
+                include passwords, API keys, or sensitive customer PII in the
                 description box.
               </p>
             </section>

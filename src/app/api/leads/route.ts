@@ -13,6 +13,7 @@ const LeadRequestSchema = z.object({
   role: z.string().trim().max(100).optional().default(""),
   monthlySpendBand: z.string().trim().max(60).optional().default(""),
   publicId: z.string().trim().max(32).optional(),
+  retryEmail: z.boolean().optional().default(false),
   workloads: z.array(WorkloadLineSchema).min(1).max(20),
 });
 
@@ -54,56 +55,126 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const calculationResults = calculateCostReport(parsed.data.workloads);
+  let calculationResults = calculateCostReport(parsed.data.workloads);
   let reportRowId: string | null = null;
   let finalPublicId = parsed.data.publicId || "";
 
-  if (finalPublicId) {
-    const { data: existingReport } = await supabase
-      .from("reports")
-      .select("id, public_id")
-      .eq("public_id", finalPublicId)
-      .single();
-
-    if (existingReport) {
-      reportRowId = existingReport.id;
-    }
-  }
-
-  if (!reportRowId) {
-    finalPublicId = generatePublicId();
-    const { data: createdReport, error: reportErr } = await supabase
-      .from("reports")
-      .insert({
-        public_id: finalPublicId,
-        workload_data: parsed.data.workloads,
-        calculation_results: calculationResults,
-      })
-      .select("id, public_id")
-      .single();
-
-    if (reportErr || !createdReport) {
+  if (parsed.data.retryEmail) {
+    if (!finalPublicId) {
       return NextResponse.json(
-        { error: "Failed to save report." },
+        { error: "A saved report is required before retrying email." },
+        { status: 400 }
+      );
+    }
+
+    const { data: existingReport, error: reportLookupErr } = await supabase
+      .from("reports")
+      .select("id, public_id, workload_data")
+      .eq("public_id", finalPublicId)
+      .maybeSingle();
+
+    if (reportLookupErr) {
+      console.error("Supabase report lookup for email retry failed", {
+        code: reportLookupErr.code,
+        message: reportLookupErr.message,
+        details: reportLookupErr.details,
+        hint: reportLookupErr.hint,
+      });
+      return NextResponse.json(
+        { error: "Could not load the saved report for email retry." },
         { status: 500 }
       );
     }
-    reportRowId = createdReport.id;
+
+    if (!existingReport) {
+      return NextResponse.json(
+        { error: "The saved report could not be found." },
+        { status: 404 }
+      );
+    }
+
+    const savedWorkloads = z
+      .array(WorkloadLineSchema)
+      .min(1)
+      .max(20)
+      .safeParse(existingReport.workload_data);
+    if (!savedWorkloads.success) {
+      console.error("Saved report has invalid workload data", {
+        publicId: existingReport.public_id,
+      });
+      return NextResponse.json(
+        { error: "The saved report data is invalid and cannot be emailed." },
+        { status: 500 }
+      );
+    }
+
+    reportRowId = existingReport.id;
+    finalPublicId = existingReport.public_id;
+    calculationResults = calculateCostReport(savedWorkloads.data);
+  } else {
+    if (finalPublicId) {
+      const { data: existingReport } = await supabase
+        .from("reports")
+        .select("id, public_id")
+        .eq("public_id", finalPublicId)
+        .single();
+
+      if (existingReport) {
+        reportRowId = existingReport.id;
+      }
+    }
+
+    if (!reportRowId) {
+      finalPublicId = generatePublicId();
+      const { data: createdReport, error: reportErr } = await supabase
+        .from("reports")
+        .insert({
+          public_id: finalPublicId,
+          workload_data: parsed.data.workloads,
+          calculation_results: calculationResults,
+        })
+        .select("id, public_id")
+        .single();
+
+      if (reportErr || !createdReport) {
+        if (reportErr) {
+          console.error("Supabase report insert failed", {
+            code: reportErr.code,
+            message: reportErr.message,
+            details: reportErr.details,
+            hint: reportErr.hint,
+          });
+        }
+        return NextResponse.json(
+          { error: "Failed to save report." },
+          { status: 500 }
+        );
+      }
+      reportRowId = createdReport.id;
+    }
   }
 
-  const { error: leadErr } = await supabase.from("leads").insert({
-    email: parsed.data.email,
-    company_name: parsed.data.companyName || null,
-    role: parsed.data.role || null,
-    monthly_spend_band: parsed.data.monthlySpendBand || null,
-    report_id: reportRowId,
-  });
+  if (!parsed.data.retryEmail) {
+    const { error: leadErr } = await supabase.from("leads").insert({
+      email: parsed.data.email,
+      company_name: parsed.data.companyName || null,
+      role: parsed.data.role || null,
+      monthly_spend_band: parsed.data.monthlySpendBand || null,
+      report_id: reportRowId,
+    });
 
-  if (leadErr) {
-    return NextResponse.json(
-      { error: "Failed to save lead information." },
-      { status: 500 }
-    );
+    if (leadErr) {
+      console.error("Supabase lead insert failed", {
+        code: leadErr.code,
+        message: leadErr.message,
+        details: leadErr.details,
+        hint: leadErr.hint,
+      });
+      return NextResponse.json(
+        { error: "Failed to save lead information." },
+        { status: 500 }
+      );
+    }
   }
 
   const appUrl =
@@ -150,11 +221,16 @@ export async function POST(req: NextRequest) {
         `,
       });
       if (emailError) {
+        console.error("Resend report email failed", {
+          name: emailError.name,
+          message: emailError.message,
+        });
         emailNote = "Report saved, but email delivery failed.";
       } else {
         emailSent = true;
       }
-    } catch {
+    } catch (error) {
+      console.error("Resend report email threw an error", error);
       emailNote = "Report saved, but email delivery encountered an error.";
     }
   } else {
