@@ -1,22 +1,24 @@
 # Retrospective — TokenTrim by Meterline
 
-> Note: This retrospective reflects the actual implementation and engineering trade-offs observed during the build, without fabricating personal anecdotes.
+## 1. The hardest problem I ran into
 
-## 1. The hardest bug you hit, and how you found it
-During Vitest execution, two cost-engine tests failed because the test assertions assumed prompt caching and batch discounts were calculated on `gpt-4o`'s $1,000/month baseline, whereas the sequential engine first downgraded `gpt-4o` to `mistral-large-latest` ($700/month) and `deepseek-reasoner`. The test failure confirmed that our sequential lever ordering was correctly preventing double-counting, and clarified that lever-specific unit tests must target workloads where the starting model is already the cheapest eligible model for that tier/task. Separately, `next build` failed in the offline sandbox due to `next/font/google` attempting to fetch fonts at build time, which we resolved by switching to a system-first font stack.
+The email flow was harder to debug than I expected because “save report” and “send email” are separate steps. At first, the browser showed a generic API error, which made it look like Supabase had failed. A later screenshot showed the report was actually saved and Resend was the failing part. I traced the route order, added server-side error logging, and added a retry that uses the saved report instead of creating another lead. I also tested that retry path so it wouldn’t silently duplicate a lead.
 
-## 2. A decision you reversed during the week
-Initially, the plan used `next/font/google` (`Inter` and `JetBrains Mono`) for typography. When `next build` failed in an environment without external font network access, we reversed that decision and configured clean system UI and monospace stacks in `tailwind.config.ts` and `src/app/layout.tsx`, making builds faster and 100% deterministic.
+## 2. A decision I changed
 
-## 3. How your intake prompt evolved
-An early mental model of structured extraction forced integer defaults for every numeric field. However, when a user writes *"We run a support bot on GPT-4o, about 40k chats a month"*, token lengths are omitted. Forcing the LLM to output integers causes silent hallucination of token counts. We updated `INTAKE_SYSTEM_PROMPT` and `ExtractedWorkloadSchema` to allow `null` for `requestsPerMonth`, `avgInputTokens`, `avgOutputTokens`, `repeatedPrefixPct`, and `batchEligiblePct`, pairing `null` values with `inferredFields` and a `needsReview` badge in the UI.
+I first had plain-English extraction using OpenAI. I didn’t want the app’s intake feature to require a paid OpenAI account, so I moved it to Groq’s free tier using `openai/gpt-oss-20b` through Groq’s API, removed the OpenAI SDK, and kept manual entry available when extraction can’t run. The model name was confusing at first: it says “openai,” but the request goes to Groq, not OpenAI.
 
-## 4. How you used AI coding tools
-AI coding assistance was used to scaffold the Next.js App Router structure, TypeScript interfaces, Tailwind/Recharts components, and Vitest boilerplate. We did **not** trust AI-generated model pricing or benchmark claims without cross-checking against official provider pricing pages (`PRICING_SOURCES.md`) and benchmark links (`MODEL_TIERS.md`), and we kept all cost math strictly deterministic and verified by unit tests (`npm test`).
+## 3. How the extraction prompt changed
 
-## 5. Self-rating (1–10)
-- **Discipline:** 8/10 — Maintained phase-by-phase execution with Conventional Commits and automated verification after each milestone.
-- **Code quality:** 9/10 — Strict TypeScript, Zod validation at every boundary, zero ESLint warnings, and 14 passing unit tests.
-- **Design sense:** 8/10 — Clean navy/teal SaaS aesthetic, clear visual hierarchy, and accessible Recharts visualizations without template bloat.
-- **Problem-solving:** 9/10 — Caught and resolved offline font-fetch build failures and non-interactive ESLint CI configuration early.
-- **Product thinking:** 8/10 — Separated list-price optimizations from assumed committed-capacity discounts and preserved user trust by never fabricating savings below $50/month.
+I stopped asking the model to fill in every field. If someone describes request volume but not token length, the extractor should return `null`, not invent token counts. The schema now represents missing values and flags a workload for review. One honest gap remains: the form currently turns some missing values into defaults, such as 1,000 input and 250 output tokens. I’d make those assumptions more visible and require confirmation before calculating.
+
+## 4. How I used AI
+
+I started with ChatGPT to understand the assignment, break it into deliverables, compare implementation options, and research model pricing and provider features. I used Antigravity to initialize the project, then worked in my code editor with GitHub Copilot throughout development to build and refine the app. I used the tools for scaffolding, route and form implementation, schemas, tests, documentation, and debugging. When an integration failed, I shared the specific error or screenshot and traced it through the code instead of accepting a guess. For pricing, I checked official provider documentation; for savings, I kept the calculations deterministic in TypeScript rather than asking AI to estimate them.
+
+## 5. My self-rating
+
+- **Problem-solving: 8/10.** I followed the failure through the route and added a regression test instead of stopping at a generic error message.
+- **Technical execution: 8/10.** The app has a deterministic calculator, server-side validation, report sharing, and 20 passing tests; I still need more end-to-end coverage.
+- **Product judgment: 7/10.** I kept the pricing assumptions visible, but some AI defaults still need explicit confirmation and the price-alert copy promises more than the app currently does.
+- **Delivery discipline: 7/10.** I got the app deployed and CI checks in place, but I should have made time earlier for the screenshots, customer conversations, and final submission details.
